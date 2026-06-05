@@ -1,0 +1,27 @@
+{
+  "name": "divi-relabeler",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Relabel Divi admin labels, unescape/rescape Divi portability JSON, and generate YOAST SEO content.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "^15.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.5.0"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  }
+}
