@@ -296,6 +296,13 @@ button:disabled {
   color: var(--muted);
   font-weight: 400;
 }
+.pane.dragover {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px rgba(240, 184, 96, 0.18) inset;
+}
+.pane.dragover textarea::placeholder {
+  color: var(--amber-dim);
+}
 textarea {
   flex: 1;
   width: 100%;

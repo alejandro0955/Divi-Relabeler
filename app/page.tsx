@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Switch } from "@/components/common";
 import { LabelsTab } from "@/components/LabelsTab";
 import { SeoTab } from "@/components/SeoTab";
@@ -40,6 +40,9 @@ export default function Page() {
   const [output, setOutput] = useState("");
   const [changes, setChanges] = useState<LabelChange[]>([]);
   const [tab, setTab] = useState<"labels" | "seo">("labels");
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const detected = useMemo(() => detectInput(input), [input]);
 
@@ -55,6 +58,24 @@ export default function Page() {
     setOutput(out);
     setChanges(ch);
   }
+
+  async function loadFile(file: File) {
+    try {
+      const text = await file.text();
+      setInput(text);
+      setFileName(file.name);
+    } catch {
+      /* ignore unreadable files */
+    }
+  }
+
+  // Output download naming: reuse the uploaded file's name with a "-relabeled"
+  // suffix, and pick the extension from the detected format.
+  const downloadExt = detected.format === "json" ? "json" : "txt";
+  const downloadMime = detected.format === "json" ? "application/json" : "text/plain";
+  const downloadName = fileName
+    ? `${fileName.replace(/\.[^.]+$/, "")}-relabeled.${downloadExt}`
+    : `divi-relabeled.${downloadExt}`;
 
   return (
     <div className="wrap">
@@ -75,16 +96,17 @@ export default function Page() {
           <ol>
             <li>
               In WordPress, edit the page → Divi → <b>Portability</b> (the up/down arrow icon) →{" "}
-              <b>Export</b>. You get a <code>.json</code> file. Open it and paste the whole thing
-              below — the tool detects it automatically.
+              <b>Export</b>. You get a <code>.json</code> file. <b>Upload</b> it below (or drag it onto
+              the input, or paste the contents) — the tool detects it automatically.
             </li>
             <li>
               Prefer shortcode? With the Divi Builder off, switch the editor to <code>Text</code> /{" "}
               <code>Code editor</code> view and copy the <code>[et_pb_section]…</code> markup instead.
             </li>
             <li>
-              Click <b>Relabel</b>. Copy the <b>Output</b> (returned in the exact same format you
-              pasted) and import/paste it back. Re-enable the Divi Builder — your labels now show in
+              Click <b>Relabel</b>, then <b>Download</b> the <b>Output</b> as a <code>.json</code> (or
+              copy it) — returned in the exact same format you pasted — and re-import it via Divi →
+              Portability → <b>Import</b>. Re-enable the Divi Builder — your labels now show in
               Wireframe / Layers view.
             </li>
             <li>
@@ -112,10 +134,35 @@ export default function Page() {
             onChange={(e) => setMaxLen(Number(e.target.value))}
           />
         </label>
-        <button className="btn-ghost" onClick={() => setInput(EXAMPLE)}>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,.txt,application/json,text/plain"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) loadFile(f);
+            e.target.value = "";
+          }}
+        />
+        <button className="btn-ghost" onClick={() => fileRef.current?.click()}>
+          Upload .json
+        </button>
+        <button
+          className="btn-ghost"
+          onClick={() => {
+            setInput(EXAMPLE);
+            setFileName(null);
+          }}
+        >
           Load example
         </button>
         <div className="spacer" />
+        {fileName && (
+          <span className="counter" title="Loaded file">
+            {fileName}
+          </span>
+        )}
         <span className={`badge ${detected.format}`} title={detected.note}>
           <span className="dot" />
           {detected.shortcode.trim() || detected.format === "json"
@@ -124,17 +171,31 @@ export default function Page() {
         </span>
       </div>
 
-      <div className="pane">
+      <div
+        className={`pane${dragging ? " dragover" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f) loadFile(f);
+        }}
+      >
         <h2>
           <span>
             Input <span className="tag">{detected.note}</span>
           </span>
+          <span className="tag">drop a .json file anywhere here</span>
         </h2>
         <textarea
           spellCheck={false}
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder={`Paste raw shortcode, an escaped \\" fragment, or a full Divi portability .json export…`}
+          placeholder={`Paste raw shortcode, an escaped \\" fragment, or a full Divi portability .json export — or drop a .json file here…`}
         />
       </div>
 
@@ -154,6 +215,8 @@ export default function Page() {
           onRelabel={runRelabel}
           outputFormatLabel={FORMAT_LABEL[detected.format]}
           hasInput={!!detected.shortcode.trim()}
+          downloadName={downloadName}
+          downloadMime={downloadMime}
         />
       ) : (
         <SeoTab shortcode={detected.shortcode} />

@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyButton } from "./common";
+import { CopyButton, DownloadButton } from "./common";
 import type { LabelChange } from "@/lib/types";
 
 export function LabelsTab({
@@ -9,12 +9,16 @@ export function LabelsTab({
   onRelabel,
   outputFormatLabel,
   hasInput,
+  downloadName,
+  downloadMime,
 }: {
   output: string;
   changes: LabelChange[];
   onRelabel: () => void;
   outputFormatLabel: string;
   hasInput: boolean;
+  downloadName: string;
+  downloadMime: string;
 }) {
   const applied = changes.filter((c) => c.set).length;
 
@@ -36,7 +40,10 @@ export function LabelsTab({
           <span>
             Output <span className="tag">{outputFormatLabel}</span>
           </span>
-          <CopyButton text={output} />
+          <span style={{ display: "flex", gap: 8 }}>
+            <DownloadButton text={output} filename={downloadName} mime={downloadMime} />
+            <CopyButton text={output} />
+          </span>
         </h2>
         <textarea
           readOnly

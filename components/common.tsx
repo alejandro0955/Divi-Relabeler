@@ -61,6 +61,38 @@ export function CopyButton({
   );
 }
 
+export function DownloadButton({
+  text,
+  filename,
+  mime = "application/json",
+  label = "Download",
+  className = "btn-ghost",
+}: {
+  text: string;
+  filename: string;
+  mime?: string;
+  label?: string;
+  className?: string;
+}) {
+  function download() {
+    if (!text) return;
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return (
+    <button type="button" className={className} onClick={download} disabled={!text}>
+      {label}
+    </button>
+  );
+}
+
 export function RatingDot({ rating }: { rating: AssessmentRating }) {
   return <span className={`bdot ${rating}`} aria-label={rating} />;
 }
