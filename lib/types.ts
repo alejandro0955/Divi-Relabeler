@@ -8,6 +8,9 @@ export type DiviNode = {
   inner_start: number;
   inner_end: number;
   children: DiviNode[];
+  // Whether the tag was written self-closing, e.g. [et_pb_image ... /]. Must be
+  // preserved when rewriting the tag so we don't alter the layout structure.
+  selfClose: boolean;
 };
 
 export type LabelChange = {
@@ -20,14 +23,35 @@ export type LabelChange = {
   set: boolean;
 };
 
-export type RelabelResult = {
-  out: string;
-  changes: LabelChange[];
-};
-
 export type RelabelOptions = {
   overwrite: boolean;
   max: number;
+  // AI-provided purpose name per section, indexed by section order. A non-empty
+  // entry overrides the heuristic purpose for that section (and is inherited by
+  // its rows/columns). null/undefined entries fall back to the heuristic.
+  sectionPurposes?: (string | null)[];
+  // Starting section index, so multi-layout JSON exports keep a single global
+  // section numbering across separate relabel() calls.
+  sectionIndexOffset?: number;
+};
+
+export type RelabelResult = {
+  out: string;
+  changes: LabelChange[];
+  // How many sections this call processed (for advancing sectionIndexOffset).
+  sectionCount: number;
+};
+
+// A description of one section, sent to the model for AI naming. Captures the
+// full context — every heading, each column's text, buttons, and the body text
+// — so the model can grasp the section's true purpose.
+export type SectionDigest = {
+  id: number;
+  headings: string[];
+  columns: string[];
+  buttons: string[];
+  text: string;
+  heuristic: string | null;
 };
 
 // How the pasted content was framed when it arrived.

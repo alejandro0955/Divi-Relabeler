@@ -643,6 +643,17 @@ textarea[readonly] {
 .note.warn {
   color: var(--orange);
 }
+.note.verified {
+  color: var(--green);
+}
+.note code {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: var(--amber);
+  font-size: 11.5px;
+}
 .err {
   font-size: 12.5px;
   color: var(--rose);

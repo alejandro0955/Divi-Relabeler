@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Switch } from "@/components/common";
 import { LabelsTab } from "@/components/LabelsTab";
 import { SeoTab } from "@/components/SeoTab";
 import { applyToInput, detectInput } from "@/lib/escape";
-import { relabel } from "@/lib/relabel";
+import { buildSectionDigests, relabel } from "@/lib/relabel";
+import { onlyAdminLabelsChanged, type VerifyResult } from "@/lib/verify";
 import type { LabelChange } from "@/lib/types";
 
 const EXAMPLE = `[et_pb_section fb_built="1" _builder_version="4.20"]
@@ -42,21 +43,68 @@ export default function Page() {
   const [tab, setTab] = useState<"labels" | "seo">("labels");
   const [fileName, setFileName] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [aiEnabled, setAiEnabled] = useState<boolean | null>(null);
+  const [aiNaming, setAiNaming] = useState(false);
+  const [aiNameError, setAiNameError] = useState("");
+  const [verified, setVerified] = useState<VerifyResult | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const detected = useMemo(() => detectInput(input), [input]);
 
-  function runRelabel() {
-    if (!detected.shortcode.trim()) {
-      setOutput("");
-      setChanges([]);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/seo")
+      .then((r) => r.json())
+      .then((d) => alive && setAiEnabled(!!d.enabled))
+      .catch(() => alive && setAiEnabled(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Ask the model for a consistent role name per section, then relabel with
+  // those purposes (rows/columns/modules inherit them as usual).
+  async function nameWithAI() {
+    const sc = detected.shortcode;
+    if (!sc.trim()) return;
+    const digests = buildSectionDigests(sc);
+    if (!digests.length) {
+      setAiNameError("No Divi sections found to name.");
       return;
     }
-    const opts = { overwrite, max: Math.max(10, Number(maxLen) || 50) };
-    const { changes: ch } = relabel(detected.shortcode, opts);
-    const out = applyToInput(detected, (sc) => relabel(sc, opts).out);
-    setOutput(out);
-    setChanges(ch);
+    setAiNaming(true);
+    setAiNameError("");
+    setVerified(null);
+    try {
+      const res = await fetch("/api/labels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sections: digests }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || `Request failed (${res.status}).`);
+      const map = (data.labels || {}) as Record<string, string>;
+      const purposes = digests.map((d) => map[String(d.id)] ?? null);
+      const opts = { overwrite, max: Math.max(10, Number(maxLen) || 50) };
+
+      // Apply per layout with a running section offset so multi-layout JSON
+      // exports keep a single global section numbering.
+      let secBase = 0;
+      const out = applyToInput(detected, (s) => {
+        const r = relabel(s, { ...opts, sectionPurposes: purposes, sectionIndexOffset: secBase });
+        secBase += r.sectionCount;
+        return r.out;
+      });
+      const { changes: ch } = relabel(sc, { ...opts, sectionPurposes: purposes });
+      setOutput(out);
+      setChanges(ch);
+      // Sanity check: confirm the output only differs from the input by labels.
+      setVerified(onlyAdminLabelsChanged(sc, out));
+    } catch (e) {
+      setAiNameError(e instanceof Error ? e.message : "Failed to name sections with AI.");
+    } finally {
+      setAiNaming(false);
+    }
   }
 
   async function loadFile(file: File) {
@@ -212,7 +260,11 @@ export default function Page() {
         <LabelsTab
           output={output}
           changes={changes}
-          onRelabel={runRelabel}
+          onNameWithAI={nameWithAI}
+          aiNaming={aiNaming}
+          aiNameError={aiNameError}
+          aiEnabled={aiEnabled}
+          verified={verified}
           outputFormatLabel={FORMAT_LABEL[detected.format]}
           hasInput={!!detected.shortcode.trim()}
           downloadName={downloadName}

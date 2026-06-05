@@ -15,14 +15,22 @@ This replaces the original single `divi-relabeler.html` file.
 
 ## What it does
 
-### Smart admin labels
-- Each **section** derives a purpose name from its dominant heading/text.
-- **Rows and columns** inherit their section's purpose.
-- **Modules** with their own strong title (button text, blurb title, image alt, heading…) use that as
-  their purpose; otherwise they inherit the section purpose.
-- The friendly element type (Section, Row, Column, Text, Button, Blurb, Image, CTA…) is appended.
-- Elements with no usable text fall back to a structural name (`Section 2`, `Row 2.1`, `Image 3`).
-- "Overwrite existing labels" and "Max label length" are configurable.
+### AI admin labels
+- **Name with AI** is the labeling action. The model reads each section's full context — every heading,
+  each column's text, the buttons, and the body text — and assigns a single, consistent **role** to the
+  section (Hero, Services, Pricing, Testimonials…). For a row of distinct cards it names the collective
+  theme (e.g. _Services_), not one card.
+- **Rows, columns and plain text modules inherit** that role; **buttons, blurbs and images keep their own
+  distinctive titles** (button text, blurb title, image alt). The friendly element type (Section, Row,
+  Column, Text, Button, Image…) is appended → `Hero Section`, `Hero Row`, `Get Started Button`.
+- A consistent, content-aware **heuristic** still runs underneath as the fallback for any section the
+  model skips, and for the SEO keyphrase suggestion. Elements with no usable text fall back to a
+  structural name (`Section 2`, `Row 2.1`, `Image 3`).
+- "Overwrite existing labels" and "Max label length" are configurable. Needs `OPENROUTER_API_KEY`.
+- **Sanity check:** after relabeling, the app verifies the output differs from the input **only by
+  `admin_label` attributes** — your content, styles, settings and structure are provably untouched — and
+  shows a green ✓ (or a red warning if anything else changed). Self-closing tags like `[et_pb_image … /]`
+  are preserved exactly.
 
 ### Format detection & round-trip
 Paste any of these — the app auto-detects which and returns the **same** format:
@@ -110,20 +118,22 @@ function with `maxDuration = 60` to allow for free-tier model latency.
 ```
 app/
   layout.tsx          Root layout + fonts
-  page.tsx            Main UI: shared input, format detection, tabs
+  page.tsx            Main UI: shared input, upload/download, format detection, tabs
   globals.css         Theme + components
   api/seo/route.ts    OpenRouter SEO generation (POST) + capability check (GET)
+  api/labels/route.ts OpenRouter section-role naming (POST)
 components/
-  LabelsTab.tsx       Relabel output + change summary
+  LabelsTab.tsx       Relabel output + AI naming + change summary
   SeoTab.tsx          SEO fields, meters, preview, Yoast analysis
-  common.tsx          Switch, CopyButton, RatingDot
+  common.tsx          Switch, CopyButton, DownloadButton, RatingDot
 lib/
   parser.ts           Divi shortcode tokenizer + tree
-  relabel.ts          Smart per-element labeling
+  relabel.ts          Smart per-element labeling + AI section purposes + digests
   escape.ts           Raw / escaped / JSON detection + round-trip
   yoast.ts            Text extraction + Yoast-style analysis
   openrouter.ts       Server-side OpenRouter client
-  seo-prompt.ts       Prompt builder + result normalizer
+  seo-prompt.ts       SEO prompt builder + result normalizer
+  labels-prompt.ts    Section-naming prompt builder + normalizer
   types.ts            Shared types
 ```
 

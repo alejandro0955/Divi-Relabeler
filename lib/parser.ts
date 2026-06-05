@@ -118,6 +118,7 @@ export function parseTree(content: string): DiviNode[] {
       inner_start: end,
       inner_end: end,
       children: [],
+      selfClose,
     };
     (stack.length ? stack[stack.length - 1].children : roots).push(node);
     if (!selfClose) stack.push(node);

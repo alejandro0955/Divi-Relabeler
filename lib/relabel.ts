@@ -19,7 +19,13 @@ import {
   getAttr,
   parseTree,
 } from "./parser";
-import type { DiviNode, LabelChange, RelabelOptions, RelabelResult } from "./types";
+import type {
+  DiviNode,
+  LabelChange,
+  RelabelOptions,
+  RelabelResult,
+  SectionDigest,
+} from "./types";
 
 // Friendly element-type names. Anything not listed is derived from the tag.
 const TYPE_NAMES: Record<string, string> = {
@@ -241,11 +247,20 @@ function sectionPurpose(node: DiviNode, content: string): string | null {
   return compactPurpose(raw, true);
 }
 
-function modulePurpose(node: DiviNode, content: string): string | null {
+// A module's own purpose. With `attrTitlesOnly` (AI mode), only an explicit
+// title attribute (button text, blurb title, image alt…) counts as distinctive;
+// plain text/heading modules return null so they inherit the section's AI role,
+// keeping each section's labels consistent.
+function modulePurpose(
+  node: DiviNode,
+  content: string,
+  attrTitlesOnly: boolean,
+): string | null {
   for (const key of MODULE_TITLE_ATTRS[node.tag] || []) {
     const v = getAttr(node.attrs, key);
     if (v && v.trim()) return compactPurpose(v, false);
   }
+  if (attrTitlesOnly) return null;
   const inner = content.slice(node.inner_start, node.inner_end);
   const h = firstHeading(inner);
   if (h) return compactPurpose(h, true);
@@ -263,7 +278,9 @@ function buildOpenTag(node: DiviNode, label: string): string {
     attrs = attrs.replace(/\s+$/, "");
     attrs = (attrs === "" ? " " : attrs + " ") + la;
   }
-  return "[" + node.tag + attrs + "]";
+  // Preserve a self-closing tag so the layout structure is unchanged.
+  const close = node.selfClose ? " /" : "";
+  return "[" + node.tag + attrs + close + "]";
 }
 
 type Ctx = {
@@ -278,7 +295,12 @@ function collect(
   content: string,
   ctx: Ctx,
   out: LabelChange[],
-  opts: { max: number; overwrite: boolean },
+  opts: {
+    max: number;
+    overwrite: boolean;
+    sectionPurposes?: (string | null)[];
+    sectionIndexOffset?: number;
+  },
 ): void {
   let rowCount = 0;
   let colCount = 0;
@@ -289,7 +311,9 @@ function collect(
 
     if (tag === "et_pb_section") {
       const n = ++ctx.counters.sec;
-      const purpose = sectionPurpose(node, content);
+      const aiIdx = (opts.sectionIndexOffset ?? 0) + (n - 1);
+      const ai = opts.sectionPurposes?.[aiIdx];
+      const purpose = ai && ai.trim() ? cleanAiPurpose(ai) : sectionPurpose(node, content);
       childCtx.sectionPurpose = purpose;
       childCtx.path = { s: n, r: 0, c: 0 };
       label = purpose ? compose(purpose, "Section", opts.max) : `Section ${n}`;
@@ -310,7 +334,7 @@ function collect(
         : `${type} ${ctx.path.s}.${ctx.path.r}.${letter}`;
     } else {
       const type = typeName(tag);
-      const own = modulePurpose(node, content);
+      const own = modulePurpose(node, content, !!opts.sectionPurposes);
       const purpose = own || ctx.sectionPurpose;
       if (purpose) {
         label = compose(purpose, type, opts.max);
@@ -341,13 +365,18 @@ export function relabel(content: string, options: RelabelOptions): RelabelResult
   const overwrite = !!options.overwrite;
   const tree = parseTree(content);
   const changes: LabelChange[] = [];
-  collect(
-    tree,
-    content,
-    { sectionPurpose: null, path: { s: 0, r: 0, c: 0 }, counters: { sec: 0 }, typeCounts: {} },
-    changes,
-    { max, overwrite },
-  );
+  const root: Ctx = {
+    sectionPurpose: null,
+    path: { s: 0, r: 0, c: 0 },
+    counters: { sec: 0 },
+    typeCounts: {},
+  };
+  collect(tree, content, root, changes, {
+    max,
+    overwrite,
+    sectionPurposes: options.sectionPurposes,
+    sectionIndexOffset: options.sectionIndexOffset,
+  });
 
   const applied = changes.filter((c) => c.set);
   let out = content;
@@ -355,7 +384,79 @@ export function relabel(content: string, options: RelabelOptions): RelabelResult
     out = out.slice(0, c.start) + c.newtag + out.slice(c.start + c.len);
   }
   changes.sort((a, b) => a.start - b.start);
-  return { out, changes };
+  return { out, changes, sectionCount: root.counters.sec };
+}
+
+// Sanitize an AI-provided role name: strip markup, a trailing element-type word
+// it may have added, and cap the length. Falls back to the raw string.
+function cleanAiPurpose(s: string): string {
+  let t = cleanText(s)
+    .replace(/\s+(section|row|column|module|area|block|element)$/i, "")
+    .trim();
+  const arr = Array.from(t);
+  if (arr.length > 28) t = arr.slice(0, 28).join("").replace(/\s+\S*$/, "");
+  const out = t.split(" ").filter(Boolean).map(smartCase).join(" ");
+  return out || s.trim();
+}
+
+// Summarize each column's text inside a section, so the model sees the
+// structure (e.g. a row of distinct feature cards), not just one text blob.
+function columnSummaries(section: DiviNode, content: string): string[] {
+  const cols: string[] = [];
+  const walk = (nodes: DiviNode[]): void => {
+    for (const n of nodes) {
+      if (n.tag === "et_pb_column" || n.tag === "et_pb_column_inner") {
+        const inner = content.slice(n.inner_start, n.inner_end);
+        const heading = firstHeading(inner);
+        const body = firstText(inner) || "";
+        const t = cleanText(heading ? `${heading} — ${body}` : body);
+        if (t) cols.push(t.slice(0, 120));
+      }
+      if (n.children.length) walk(n.children);
+    }
+  };
+  walk(section.children);
+  return cols.slice(0, 8);
+}
+
+// Build a rich, per-section description for AI naming. Sections are visited in
+// document (pre-order) order — the same order relabel() counts them — so the
+// returned ids line up with sectionPurposes indices.
+export function buildSectionDigests(content: string): SectionDigest[] {
+  const tree = parseTree(content);
+  const digests: SectionDigest[] = [];
+  let order = 0;
+
+  const walk = (nodes: DiviNode[]): void => {
+    for (const node of nodes) {
+      if (node.tag === "et_pb_section") {
+        const inner = content.slice(node.inner_start, node.inner_end);
+        const headings = Array.from(
+          inner.matchAll(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi),
+        )
+          .map((m) => `H${m[1]}: ${cleanText(m[2])}`)
+          .filter((h) => h.length > 4)
+          .slice(0, 10);
+        const buttons = Array.from(inner.matchAll(/\bbutton_text="([^"]+)"/gi))
+          .map((m) => cleanText(m[1]))
+          .filter(Boolean)
+          .slice(0, 8);
+        const text = cleanText(firstText(inner) || "").slice(0, 600);
+        digests.push({
+          id: order++,
+          headings,
+          columns: columnSummaries(node, content),
+          buttons,
+          text,
+          heuristic: sectionPurpose(node, content),
+        });
+      }
+      if (node.children.length) walk(node.children);
+    }
+  };
+
+  walk(tree);
+  return digests;
 }
 
 // Re-export for callers that only need the friendly type name.

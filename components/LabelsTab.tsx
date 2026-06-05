@@ -2,11 +2,16 @@
 
 import { CopyButton, DownloadButton } from "./common";
 import type { LabelChange } from "@/lib/types";
+import type { VerifyResult } from "@/lib/verify";
 
 export function LabelsTab({
   output,
   changes,
-  onRelabel,
+  onNameWithAI,
+  aiNaming,
+  aiNameError,
+  aiEnabled,
+  verified,
   outputFormatLabel,
   hasInput,
   downloadName,
@@ -14,7 +19,11 @@ export function LabelsTab({
 }: {
   output: string;
   changes: LabelChange[];
-  onRelabel: () => void;
+  onNameWithAI: () => void;
+  aiNaming: boolean;
+  aiNameError: string;
+  aiEnabled: boolean | null;
+  verified: VerifyResult | null;
   outputFormatLabel: string;
   hasInput: boolean;
   downloadName: string;
@@ -26,14 +35,37 @@ export function LabelsTab({
     <div>
       <div className="controls">
         <span className="ctl">
-          Generates compact <b style={{ color: "var(--text)", margin: "0 4px" }}>Role + Element type</b> labels
+          The model reads each section&apos;s headings, columns and text, names its role, and applies
+          consistent <b style={{ color: "var(--text)", margin: "0 4px" }}>Role + Element type</b> labels
           (e.g. “Welcome Section”, “Pricing Row”, “Get Started Button”).
         </span>
         <div className="spacer" />
-        <button className="btn-go" onClick={onRelabel} disabled={!hasInput}>
-          Relabel ↓
+        <button
+          className="btn-go"
+          onClick={onNameWithAI}
+          disabled={!hasInput || aiNaming || aiEnabled === false}
+          title={
+            aiEnabled === false
+              ? "Set OPENROUTER_API_KEY to enable AI naming"
+              : "Let the model name every section's role consistently"
+          }
+        >
+          {aiNaming ? "Naming…" : "Name with AI ✦"}
         </button>
       </div>
+      {aiEnabled === false && (
+        <p className="note warn" style={{ marginTop: -4 }}>
+          AI naming is off. Add <code>OPENROUTER_API_KEY</code> in your environment to enable it.
+        </p>
+      )}
+      {aiNameError && <p className="err">{aiNameError}</p>}
+      {verified && (
+        <p className={verified.ok ? "note verified" : "err"} style={{ marginTop: -2 }}>
+          {verified.ok
+            ? `✓ Sanity check passed — only admin_label attributes changed (${verified.before} → ${verified.after}). Content, styles and settings are untouched.`
+            : "⚠ Sanity check: the output differs from the input by more than admin_label attributes. Do not paste this back — please report it."}
+        </p>
+      )}
 
       <div className="pane" style={{ minHeight: 300 }}>
         <h2>
