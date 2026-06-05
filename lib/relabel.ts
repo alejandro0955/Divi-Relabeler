@@ -170,6 +170,48 @@ function cleanText(raw: string): string {
     .trim();
 }
 
+// Divi stores most page text INSIDE shortcode attributes (titles, subheads,
+// button text, blurb/CTA content), not between tags — and percent-encodes a few
+// characters there. Decode and read those, or the model gets a near-empty
+// digest for attribute-based modules (fullwidth headers, blurbs, CTAs…).
+const DIVI_PCT: Record<string, string> = {
+  "%22": '"', "%91": "[", "%93": "]", "%5b": "[", "%5d": "]",
+  "%26": "&", "%23": "#", "%21": "!", "%25": "%", "%3a": ":",
+};
+function decodeDiviAttr(v: string): string {
+  return cleanText(v.replace(/%[0-9a-fA-F]{2}/g, (m) => DIVI_PCT[m.toLowerCase()] ?? m));
+}
+
+// Title-like and body-like attributes worth reading for context.
+const HEADING_ATTRS = ["title", "heading", "subhead", "subtitle"];
+const BODY_ATTRS = ["content", "quote", "description", "body"];
+const BUTTON_ATTRS = ["button_text", "button_one_text", "button_two_text"];
+const PERSON_ATTRS = ["author", "job_title", "company_name", "name", "position"];
+
+// All values of the given attributes found anywhere in `scope`, decoded.
+function collectAttr(scope: string, names: string[]): string[] {
+  const out: string[] = [];
+  for (const name of names) {
+    const re = new RegExp(`\\b${name}="([^"]*)"`, "gi");
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(scope)) !== null) {
+      const v = decodeDiviAttr(m[1]);
+      if (v.length > 1) out.push(v);
+    }
+  }
+  return out;
+}
+
+function dedupe(arr: string[]): string[] {
+  const seen = new Set<string>();
+  return arr.filter((x) => {
+    const k = x.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
 function smartCase(word: string): string {
   if (/[A-Z]/.test(word)) return word; // keep acronyms like FIU, CTA, FAQ
   return word ? word[0].toUpperCase() + word.slice(1) : word;
@@ -242,7 +284,12 @@ function compose(purpose: string | null, type: string, max: number): string {
 
 function sectionPurpose(node: DiviNode, content: string): string | null {
   const inner = content.slice(node.inner_start, node.inner_end);
-  const raw = firstHeading(inner) || firstText(inner);
+  const raw =
+    firstHeading(inner) ||
+    collectAttr(inner, HEADING_ATTRS)[0] ||
+    firstText(inner) ||
+    collectAttr(inner, BODY_ATTRS)[0] ||
+    "";
   if (!raw) return null;
   return compactPurpose(raw, true);
 }
@@ -407,10 +454,11 @@ function columnSummaries(section: DiviNode, content: string): string[] {
     for (const n of nodes) {
       if (n.tag === "et_pb_column" || n.tag === "et_pb_column_inner") {
         const inner = content.slice(n.inner_start, n.inner_end);
-        const heading = firstHeading(inner);
-        const body = firstText(inner) || "";
-        const t = cleanText(heading ? `${heading} — ${body}` : body);
-        if (t) cols.push(t.slice(0, 120));
+        const heading = firstHeading(inner) || collectAttr(inner, HEADING_ATTRS)[0] || "";
+        const bodyParts = [firstText(inner) || "", ...collectAttr(inner, BODY_ATTRS)].filter(Boolean);
+        const body = bodyParts.join(" ");
+        const t = cleanText(heading && body ? `${heading} — ${body}` : heading || body);
+        if (t) cols.push(t.slice(0, 140));
       }
       if (n.children.length) walk(n.children);
     }
@@ -431,17 +479,24 @@ export function buildSectionDigests(content: string): SectionDigest[] {
     for (const node of nodes) {
       if (node.tag === "et_pb_section") {
         const inner = content.slice(node.inner_start, node.inner_end);
-        const headings = Array.from(
+        const tagHeadings = Array.from(
           inner.matchAll(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi),
         )
           .map((m) => `H${m[1]}: ${cleanText(m[2])}`)
-          .filter((h) => h.length > 4)
-          .slice(0, 10);
-        const buttons = Array.from(inner.matchAll(/\bbutton_text="([^"]+)"/gi))
-          .map((m) => cleanText(m[1]))
+          .filter((h) => h.length > 4);
+        // Titles/subheads stored in attributes are the real headings on most
+        // Divi pages — include them alongside any <h> tags.
+        const attrHeadings = dedupe(collectAttr(inner, HEADING_ATTRS));
+        const headings = dedupe([...tagHeadings, ...attrHeadings]).slice(0, 14);
+        const buttons = dedupe(collectAttr(inner, BUTTON_ATTRS)).slice(0, 8);
+        const body = [
+          firstText(inner) || "",
+          ...collectAttr(inner, BODY_ATTRS),
+          dedupe(collectAttr(inner, PERSON_ATTRS)).join(", "),
+        ]
           .filter(Boolean)
-          .slice(0, 8);
-        const text = cleanText(firstText(inner) || "").slice(0, 600);
+          .join(" ");
+        const text = cleanText(body).slice(0, 700);
         digests.push({
           id: order++,
           headings,
