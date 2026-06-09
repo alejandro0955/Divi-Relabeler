@@ -6,6 +6,7 @@
 // proves the generated content follows the rules.
 
 import { decodeEntities } from "./parser";
+import { collectAttr, dedupe, extractFullContent, HEADING_ATTRS } from "./content";
 import type {
   Assessment,
   AssessmentRating,
@@ -112,10 +113,16 @@ export function extractPageText(shortcode: string): PageText {
     if (t) paragraphs.push(t);
   }
 
-  const text = decodeEntities(html.replace(/<[^>]+>/g, " "))
-    .replace(/\s+/g, " ")
-    .trim();
-  const firstParagraph = paragraphs[0] || text.split(/(?<=[.!?])\s+/)[0] || "";
+  // Titles/subheads stored in attributes are the real headings on most Divi
+  // pages — add them so subheading/keyphrase checks aren't blind.
+  for (const t of dedupe(collectAttr(shortcode, HEADING_ATTRS))) {
+    if (!headings.some((h) => h.text === t)) headings.push({ level: 2, text: t });
+  }
+
+  // The whole page's readable content (between-tag text + every attribute), so
+  // word count, density and keyphrase checks reflect the full page.
+  const text = extractFullContent(shortcode).replace(/\n+/g, " ").replace(/\s+/g, " ").trim();
+  const firstParagraph = paragraphs[0] || text.split(/(?<=[.!?])\s+/)[0] || text.slice(0, 200);
   const wordCount = text ? text.split(/\s+/).filter(Boolean).length : 0;
   const overview = extractOverview(html);
 

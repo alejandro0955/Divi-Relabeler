@@ -12,12 +12,9 @@ export const ALL_INCLUDED: SeoInclude = {
 };
 
 export type SeoRequest = {
-  headings: { level: number; text: string }[];
-  firstParagraph: string;
-  text: string;
-  // The page's overview/summary block, if one exists. Strongly preferred as the
-  // basis for the keyphrase and meta description.
-  overview?: string;
+  // The ENTIRE readable content of the page (headings, body, buttons, attribute
+  // text…), in document order. The model bases the SEO on all of it.
+  content: string;
   keyphraseHint?: string;
   language?: string;
   include?: SeoInclude;
@@ -88,7 +85,7 @@ function buildRules(inc: SeoInclude): { rules: string; keys: string[] } {
 Generate ONLY these fields:
 ${rules.join("\n")}
 
-If a PAGE OVERVIEW is provided below, it best describes the whole page — base the focus keyphrase and meta description primarily on it, then refine with the headings and body. Use only the page content provided; do not invent facts, prices, or claims.`;
+Read the ENTIRE page content below — every heading, paragraph, button and line — and base the SEO on the whole page, not just the first lines. Use only the content provided; do not invent facts, prices, or claims.`;
 
   return { rules: rulesText, keys };
 }
@@ -96,15 +93,6 @@ If a PAGE OVERVIEW is provided below, it best describes the whole page — base 
 export function buildSeoMessages(req: SeoRequest): ChatMessage[] {
   const inc = req.include ?? ALL_INCLUDED;
   const { rules, keys } = buildRules(inc);
-
-  const headingList = req.headings
-    .slice(0, 14)
-    .map((h) => `H${h.level}: ${h.text}`)
-    .join("\n");
-
-  const overviewBlock = req.overview?.trim()
-    ? `PAGE OVERVIEW (best summary of the whole page — prioritize this):\n${clip(req.overview.trim(), 1000)}\n\n`
-    : "";
 
   const hint =
     inc.focusKeyphrase && req.keyphraseHint?.trim()
@@ -119,17 +107,10 @@ export function buildSeoMessages(req: SeoRequest): ChatMessage[] {
 
   const user = `${rules}
 
---- PAGE CONTENT ---
 ${hint}Output language: ${req.language?.trim() || "English"}
 
-${overviewBlock}Headings (in order):
-${headingList || "(none)"}
-
-Introduction paragraph:
-${clip(req.firstParagraph || "(none)", 600)}
-
-Body text excerpt:
-${clip(req.text || "(none)", 2600)}
+--- FULL PAGE CONTENT (top to bottom) ---
+${clip(req.content?.trim() || "(none)", 14000)}
 --- END PAGE CONTENT ---
 
 ${outputDirective}`;

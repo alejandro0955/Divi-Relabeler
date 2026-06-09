@@ -11,14 +11,16 @@
 //     purpose. Containers/modules with no usable text fall back to a structural
 //     name (Section 2, Row 2.1, Image 3).
 
+import { CONTAINERS, firstHeading, firstText, getAttr, parseTree } from "./parser";
 import {
-  CONTAINERS,
-  decodeEntities,
-  firstHeading,
-  firstText,
-  getAttr,
-  parseTree,
-} from "./parser";
+  BODY_ATTRS,
+  BUTTON_ATTRS,
+  cleanText,
+  collectAttr,
+  dedupe,
+  HEADING_ATTRS,
+  PERSON_ATTRS,
+} from "./content";
 import type {
   DiviNode,
   LabelChange,
@@ -159,57 +161,6 @@ function typeName(tag: string): string {
   const base = tag.replace(/^et_pb_/, "").replace(/^fullwidth_/, "");
   const words = base.split("_").filter(Boolean).map(titleCaseWord);
   return words.length ? words.join(" ") : "Module";
-}
-
-// Strip markup/entities and normalize whitespace.
-function cleanText(raw: string): string {
-  return decodeEntities(raw)
-    .replace(/<[^>]+>/g, " ")
-    .replace(/["'[\]]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-// Divi stores most page text INSIDE shortcode attributes (titles, subheads,
-// button text, blurb/CTA content), not between tags — and percent-encodes a few
-// characters there. Decode and read those, or the model gets a near-empty
-// digest for attribute-based modules (fullwidth headers, blurbs, CTAs…).
-const DIVI_PCT: Record<string, string> = {
-  "%22": '"', "%91": "[", "%93": "]", "%5b": "[", "%5d": "]",
-  "%26": "&", "%23": "#", "%21": "!", "%25": "%", "%3a": ":",
-};
-function decodeDiviAttr(v: string): string {
-  return cleanText(v.replace(/%[0-9a-fA-F]{2}/g, (m) => DIVI_PCT[m.toLowerCase()] ?? m));
-}
-
-// Title-like and body-like attributes worth reading for context.
-const HEADING_ATTRS = ["title", "heading", "subhead", "subtitle"];
-const BODY_ATTRS = ["content", "quote", "description", "body"];
-const BUTTON_ATTRS = ["button_text", "button_one_text", "button_two_text"];
-const PERSON_ATTRS = ["author", "job_title", "company_name", "name", "position"];
-
-// All values of the given attributes found anywhere in `scope`, decoded.
-function collectAttr(scope: string, names: string[]): string[] {
-  const out: string[] = [];
-  for (const name of names) {
-    const re = new RegExp(`\\b${name}="([^"]*)"`, "gi");
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(scope)) !== null) {
-      const v = decodeDiviAttr(m[1]);
-      if (v.length > 1) out.push(v);
-    }
-  }
-  return out;
-}
-
-function dedupe(arr: string[]): string[] {
-  const seen = new Set<string>();
-  return arr.filter((x) => {
-    const k = x.toLowerCase();
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
 }
 
 function smartCase(word: string): string {

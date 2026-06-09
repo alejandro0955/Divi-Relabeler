@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CopyButton, Switch } from "./common";
 import { analyze, extractPageText, suggestKeyphrase } from "@/lib/yoast";
+import { extractFullContent } from "@/lib/content";
 import type { AssessmentRating, SeoInclude, YoastFields } from "@/lib/types";
 
 const EMPTY: YoastFields = {
@@ -43,7 +44,9 @@ export function SeoTab({ shortcode }: { shortcode: string }) {
   const [error, setError] = useState("");
 
   const page = useMemo(() => extractPageText(shortcode), [shortcode]);
+  const fullContent = useMemo(() => extractFullContent(shortcode), [shortcode]);
   const analysis = useMemo(() => analyze(page, fields), [page, fields]);
+  const contentWords = fullContent ? fullContent.split(/\s+/).filter(Boolean).length : 0;
 
   useEffect(() => {
     let alive = true;
@@ -78,10 +81,7 @@ export function SeoTab({ shortcode }: { shortcode: string }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          headings: page.headings,
-          firstParagraph: page.firstParagraph,
-          text: page.text,
-          overview: page.overview || undefined,
+          content: fullContent,
           keyphraseHint: include.focusKeyphrase
             ? fields.focusKeyphrase.trim() || suggestKeyphrase(page)
             : undefined,
@@ -173,9 +173,9 @@ export function SeoTab({ shortcode }: { shortcode: string }) {
               {loading ? <span className="spin" /> : null}
               {loading ? "Generating…" : "Generate with AI ✦"}
             </button>
-            {page.overview && (
-              <span className="counter good" title="An overview section was found and will be prioritized">
-                ✓ overview detected
+            {contentWords > 0 && (
+              <span className="counter good" title="The model receives the full page content, not an excerpt">
+                ✓ reads full page · {contentWords} words
               </span>
             )}
           </div>

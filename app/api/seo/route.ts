@@ -67,11 +67,7 @@ export async function POST(req: Request) {
 		);
 	}
 
-	const hasContent =
-		(body.text && body.text.trim()) ||
-		(body.headings && body.headings.length) ||
-		(body.firstParagraph && body.firstParagraph.trim());
-	if (!hasContent) {
+	if (!body.content || !body.content.trim()) {
 		return NextResponse.json(
 			{
 				error:
@@ -82,10 +78,7 @@ export async function POST(req: Request) {
 	}
 
 	const request: SeoRequest = {
-		headings: Array.isArray(body.headings) ? body.headings : [],
-		firstParagraph: body.firstParagraph || "",
-		text: body.text || "",
-		overview: typeof body.overview === "string" ? body.overview : undefined,
+		content: body.content,
 		keyphraseHint: body.keyphraseHint,
 		language: body.language,
 		include: body.include,

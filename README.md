@@ -42,13 +42,14 @@ Paste any of these — the app auto-detects which and returns the **same** forma
 | **Full portability JSON** `{ "context": "et_builder", "data": {…} }` | JSON-parsed (auto-unescape) → every layout inside relabeled → re-serialized minified with escaped slashes, exactly how Divi exports it. |
 
 ### Yoast SEO
-- **Generate with AI**: sends the page's overview/headings/text to a free NVIDIA model on OpenRouter
-  and returns a focus keyphrase, SEO title, slug, meta description and Open Graph fields.
+- **Generate with AI**: extracts the **entire** page content — every heading, paragraph, button and
+  attribute-stored text (titles, subheads, blurb/CTA copy), in document order — and sends all of it to
+  a free NVIDIA model on OpenRouter, which returns a focus keyphrase, SEO title, slug, meta description
+  and Open Graph fields based on the whole page (not a clipped excerpt). The UI shows how many words it
+  read.
 - **Per-field toggles**: pick exactly which fields to generate — focus keyphrase, SEO title, slug, OG
   title, OG description. Toggling one off hides it and skips its generation. The meta description is
   always generated.
-- **Overview-aware**: if the page has an _Overview_ / _Summary_ section, its text is detected and used
-  as the primary basis for the keyphrase and meta description, so they describe the whole page.
 - **Live Yoast analysis**: keyphrase in title/meta/slug/intro/subheadings, keyphrase density, title &
   meta length (chars + pixels), content length, image alt, links, Flesch reading ease, sentence length
   and transition words — each rated good / ok / bad. Edit any field and the checks update instantly.
